@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>PropellerAds Campaigns</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/vue@2/dist/vue.js"></script>
+    <style>
+        @media (min-width: 992px) {
+
+            .modal-lg,
+            .modal-xl {
+                max-width: 1800px;
+            }
+        }
+
+        .table-container {
+            height: 500px;
+            /* 设置您想要的高度 */
+            overflow-y: auto;
+            /* 内容溢出时垂直出现滚动条 */
+            width: 100%;
+            /* 防止水平滚动条过宽 */
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app" class="container mt-4">
+        <h2>Campaigns Data</h2>
+        <div class="form-inline mb-3">
+            <label class="mr-2">开始时间:</label>
+            <input type="datetime-local" v-model="dayFrom" class="form-control mr-3">
+            <label class="mr-2">结束时间:</label>
+            <input type="datetime-local" v-model="dayTo" class="form-control mr-3">
+            <button class="btn btn-primary" @click="fetchCampaigns">查询</button>
+        </div>
+        <div class="container" style="margin: 1vw 0;">
+            <div class="row">
+                <div class="col">
+                    <div class="card" style="padding: 1vw;">
+                        总收入：{{ campaigns.reduce((sum, item) => sum + (item.revenue || 0), 0).toFixed(2) }}
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="card" style="padding: 1vw;">
+                        总消耗：{{ campaigns.reduce((sum, item) => sum + (Number(item.spent) || 0), 0).toFixed(2) }}
+                    </div>
+
+                </div>
+                <div class="col">
+                    <div class="card" style="padding: 1vw;">
+                        总利润：{{ campaigns.reduce((sum, item) => sum + (item.profit || 0), 0).toFixed(2) }}
+                    </div>
+
+                </div>
+            </div>
+        </div>
+        <table class="table table-bordered">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Status</th>
+                    <th>Spent</th>
+                    <th>Revenue</th>
+                    <th>Profit</th>
+                    <th>ROI (%)</th>
+                    <th>Zone详情</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="item in campaigns" :key="item.id">
+                    <td>{{ item.id }}</td>
+                    <td>{{ item.name || '-' }}</td>
+                    <td>
+                        <span :class="statusClass(item.status)">
+                            {{ statusText(item.status) }}
+                        </span>
+                    </td>
+                    <td>{{ item.spent !== undefined ? item.spent : '-' }}</td>
+                    <td>{{ item.revenue !== undefined ? item.revenue.toFixed(2) : '-' }}</td>
+                    <td>{{ item.profit !== undefined ? item.profit.toFixed(2) : '-' }}</td>
+                    <td>
+                        <span v-if="item.roi !== undefined">
+                            {{ item.roi !== null ? item.roi.toFixed(2) : '-' }}
+                        </span>
+                        <span v-else>-</span>
+                    </td>
+                    <td>
+                        <button class="btn btn-info btn-sm" @click="showZoneDetail(item)">Zone详情</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- Zone详情弹窗 -->
+        <div class="modal" tabindex="-1" role="dialog" v-if="zoneModalVisible"
+            style="display:block; background:rgba(0,0,0,0.3)">
+            <div class="modal-dialog modal-lg" role="document">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Zone详情 - Campaign {{ zoneDetailCampaignId }}</h5>
+                        <button type="button" class="close" @click="zoneModalVisible=false">
+                            <span>&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body table-container">
+                        <table class="table table-bordered">
+                            <thead>
+                                <tr>
+                                    <th>Zone ID</th>
+                                    <th>Propeller Impressions</th>
+                                    <th>Propeller Clicks</th>
+                                    <th>Propeller Cost</th>
+                                    <th>Propeller CPM</th>
+                                    <th>Adsterra Impressions</th>
+                                    <th>Adsterra Revenue</th>
+                                    <th>Adsterra CPM</th>
+                                    <th>Profit</th>
+                                    <th>ROI (%)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="zone in zoneDetails" :key="zone.zone_id">
+                                    <td>{{ zone.zone_id }}</td>
+                                    <td>{{ zone.propeller_impressions }}</td>
+                                    <td>{{ zone.propeller_clicks }}</td>
+                                    <td>{{ zone.propeller_cost }}</td>
+                                    <td>{{ zone.propeller_cpm }}</td>
+                                    <td>{{ zone.adsterra_impressions }}</td>
+                                    <td>{{ zone.adsterra_revenue }}</td>
+                                    <td>{{ zone.adsterra_cpm }}</td>
+                                    <td>{{ zone.profit }}</td>
+                                    <td>{{ zone.roi !== null ? zone.roi.toFixed(2) : '-' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @click="zoneModalVisible=false">关闭</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        function formatDateTime(dt) {
+            const pad = n => n < 10 ? '0' + n : n;
+            return dt.getFullYear() + '-' +
+                pad(dt.getMonth() + 1) + '-' +
+                pad(dt.getDate()) + ' ' +
+                pad(dt.getHours()) + ':' +
+                pad(dt.getMinutes()) + ':' +
+                pad(dt.getSeconds());
+        }
+
+        new Vue({
+            el: '#app',
+            data: {
+                campaignIds: [9835772, 9836078, 9836299, 9836448, 9836998, 9838354, 9838355, 9838414, 9838513], // 这里填入 campaign IDs
+                campaigns: [],
+                dayFrom: '',
+                dayTo: '',
+                zoneModalVisible: false,
+                zoneDetails: [],
+                zoneDetailCampaignId: null,
+                propellerZoneStats: {}, // { campaignId: [zoneStats, ...] }
+                adsterraZoneStats: []   // adsterra items
+            },
+            methods: {
+                statusText(status) {
+                    switch (status) {
+                        case 1: return 'Draft';
+                        case 2: return 'Moderation pending';
+                        case 3: return 'Rejected';
+                        case 4: return 'Ready';
+                        case 6: return 'Working';
+                        case 7: return 'Paused';
+                        case 8: return 'Stopped';
+                        case 9: return 'Completed';
+                        default: return status;
+                    }
+                },
+                statusClass(status) {
+                    switch (status) {
+                        case 1: return 'badge badge-secondary';
+                        case 2: return 'badge badge-warning';
+                        case 3: return 'badge badge-danger';
+                        case 4: return 'badge badge-info';
+                        case 6: return 'badge badge-success';
+                        case 7: return 'badge badge-primary';
+                        case 8: return 'badge badge-dark';
+                        case 9: return 'badge badge-light';
+                        default: return 'badge badge-secondary';
+                    }
+                },
+                async fetchCampaigns() {
+                    // 获取所有 campaign info
+                    const res = await fetch('/api/propellerads/campaigns/info', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ids: this.campaignIds })
+                    });
+                    const campaigns = await res.json();
+
+                    // 并发获取每个 campaign 的 spent 和 zone统计
+                    this.propellerZoneStats = {};
+                    await Promise.all(campaigns.map(async campaign => {
+                        const statRes = await fetch('/api/propellerads/statistics', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                group_by: ['zone_id'],
+                                day_from: formatDateTime(new Date(this.dayFrom)),
+                                day_to: formatDateTime(new Date(this.dayTo)),
+                                campaign_id: [campaign.id],
+                                order_by: 'spent',
+                                order_dest: 'desc'
+                            })
+                        });
+                        const statData = await statRes.json();
+
+                        // 取所有 spent 总和
+                        let totalSpent = 0;
+                        if (Array.isArray(statData)) {
+                            totalSpent = statData.reduce((sum, item) => sum + Number(item.spent || 0), 0);
+                        }
+
+
+                        campaign.spent = totalSpent.toFixed(3);
+                        // 保存zone统计
+                        this.propellerZoneStats[campaign.id] = statData;
+                    }));
+
+                    // 获取 Adsterra 统计数据
+                    const adsterraRes = await fetch('/api/adsterra/stats', {
+                        method: 'GET'
+                    });
+                    const adsterraRaw = await adsterraRes.json();
+                    this.adsterraZoneStats = Array.isArray(adsterraRaw.items) ? adsterraRaw.items : [];
+
+                    // 汇总 revenue 到对应 campaign，并计算 Profit 和 ROI
+                    campaigns.forEach(campaign => {
+                        let totalRevenue = 0;
+                        this.adsterraZoneStats.forEach(item => {
+                            // placement_sub_id 格式为 "campaignid-zoneid"
+                            const [cid] = item.placement_sub_id.split('-');
+                            if (parseInt(cid) === campaign.id) {
+                                totalRevenue += Number(item.revenue) || 0;
+                            }
+                        });
+                        campaign.revenue = totalRevenue;
+                        campaign.profit = totalRevenue - (campaign.spent || 0);
+                        campaign.roi = (campaign.spent && campaign.spent !== 0)
+                            ? (campaign.profit / campaign.spent) * 100
+                            : null;
+                    });
+
+                    this.campaigns = campaigns;
+                },
+                showZoneDetail(campaign) {
+                    this.zoneDetailCampaignId = campaign.id;
+                    // 获取propellerads端zone数据
+                    const propZones = this.propellerZoneStats[campaign.id] || [];
+                    // 获取adsterra端zone数据
+                    const adZones = this.adsterraZoneStats.filter(item => {
+                        const [cid] = item.placement_sub_id.split('-');
+                        return parseInt(cid) === campaign.id;
+                    });
+
+                    // 合并zone数据
+                    const zoneMap = {};
+                    propZones.forEach(zone => {
+                        zoneMap[zone.zone_id] = {
+                            zone_id: zone.zone_id,
+                            propeller_impressions: zone.impressions || 0,
+                            propeller_clicks: zone.clicks || 0,
+                            propeller_cost: zone.spent || 0,
+                            propeller_cpm: zone.cpm || 0,
+                            adsterra_impressions: 0,
+                            adsterra_revenue: 0,
+                            adsterra_cpm: 0,
+                            profit: 0,
+                            roi: null
+                        };
+                    });
+                    adZones.forEach(item => {
+                        const [, zid] = item.placement_sub_id.split('-');
+                        if (!zoneMap[zid]) {
+                            zoneMap[zid] = {
+                                zone_id: zid,
+                                propeller_impressions: 0,
+                                propeller_clicks: 0,
+                                propeller_cost: 0,
+                                propeller_cpm: 0,
+                                adsterra_impressions: 0,
+                                adsterra_revenue: 0,
+                                adsterra_cpm: 0,
+                                profit: 0,
+                                roi: null
+                            };
+                        }
+                        zoneMap[zid].adsterra_impressions = item.impression || 0;
+                        zoneMap[zid].adsterra_revenue = Number(item.revenue) || 0;
+                        zoneMap[zid].adsterra_cpm = item.cpm || 0;
+                    });
+                    // 计算profit和roi
+                    Object.values(zoneMap).forEach(zone => {
+                        zone.profit = (zone.adsterra_revenue - zone.propeller_cost).toFixed(2);
+                        zone.roi = zone.propeller_cost && zone.propeller_cost !== 0
+                            ? (zone.profit / zone.propeller_cost) * 100
+                            : null;
+                    });
+
+                    this.zoneDetails = Object.values(zoneMap);
+                    this.zoneModalVisible = true;
+                }
+            },
+            mounted() {
+                // 默认近7天本地时间
+                const now = new Date();
+                const pad = n => n < 10 ? '0' + n : n;
+                const yyyyNow = now.getFullYear();
+                const mmNow = pad(now.getMonth() + 1);
+                const ddNow = pad(now.getDate());
+
+                const sevenDaysAgo = new Date(now);
+                sevenDaysAgo.setDate(now.getDate() - 6);
+                const yyyyAgo = sevenDaysAgo.getFullYear();
+                const mmAgo = pad(sevenDaysAgo.getMonth() + 1);
+                const ddAgo = pad(sevenDaysAgo.getDate());
+
+                this.dayFrom = `${yyyyAgo}-${mmAgo}-${ddAgo}T00:00`;
+                this.dayTo = `${yyyyNow}-${mmNow}-${ddNow}T23:59`;
+                this.fetchCampaigns();
+            }
+        });
+    </script>
+</body>
+
+</html>
